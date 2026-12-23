@@ -13,9 +13,9 @@ concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  test:
-    name: Play it on iPhone and iPad simulators
-    runs-on: macos-latest
+  iphone:
+    name: Play it on an iPhone
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -25,55 +25,111 @@ jobs:
           which xcodegen || brew install --quiet xcodegen
           node tools/ios-web.cjs
           cd ios && xcodegen generate
-      - name: Choose the simulators
+      - name: Start the simulator
         run: |
           xcrun simctl list devices available -j > devices.json
           python3 - <<'PY' >> "$GITHUB_ENV"
           import json, re
-          runs = json.load(open('devices.json'))['devices']
-          def version(r): return tuple(map(int, re.findall(r'\d+', r.split('iOS')[-1])))
-          runs = sorted(((version(r), d) for r, d in runs.items() if 'iOS' in r and d), reverse=True)
-          def pick(pattern):
-              for v, ds in runs:
-                  found = [d for d in ds if re.search(pattern, d['name'])]
-                  if found: return found[-1]
-              raise SystemExit('no simulator matches ' + pattern)
-          for key, pattern in (('PHONE', r'^iPhone \d+ Pro Max'), ('PAD', r'^iPad Pro.*13')):
-              d = pick(pattern)
-              print(f"{key}={d['udid']}")
-              print(f"{key}_NAME={d['name']}")
+          # Apple's test store answers nothing on the iOS 26.4 and 26.5 simulators, so the purchase is tested on 26.2.
+          only, pattern = (26, 2), r'^iPhone \d+ Pro Max'
+          found = []
+          for runtime, devices in json.load(open('devices.json'))['devices'].items():
+              if 'iOS' not in runtime: continue
+              version = tuple(map(int, re.findall(r'\d+', runtime.split('iOS')[-1])))
+              if only and version[:2] != only: continue
+              found += [(version, d['name'], d['udid']) for d in devices if re.search(pattern, d['name'])]
+          if not found: raise SystemExit(f'no simulator matches {pattern} on iOS {only or "any"}')
+          version, name, udid = max(found)
+          print(f'SIM={udid}')
+          print(f'SIM_NAME={name}, iOS {".".join(map(str, version))}')
           PY
-      - name: Run the tests on an iPhone
-        timeout-minutes: 20
+          xcrun simctl boot "$(sed -n 's/^SIM=//p' "$GITHUB_ENV")"
+      - name: Run the tests
+        timeout-minutes: 25
         run: |
           set -o pipefail
-          echo "$PHONE_NAME"
-          xcrun simctl boot "$PHONE" || true
-          xcrun simctl bootstatus "$PHONE" -b
-          xcodebuild test -project ios/Game.xcodeproj -scheme Game -destination "id=$PHONE" \
-            -derivedDataPath build -resultBundlePath results.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log \
-            | grep -E "error:|warning: .*ios/App|Test Case|GAME_|TEST|passed|failed" || { tail -60 test.log; exit 1; }
-      - name: Open it on the iPhone and the iPad, and photograph it
+          echo "$SIM_NAME"
+          xcodebuild test -project ios/Game.xcodeproj -scheme Game -destination "id=$SIM" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log \
+            | grep -E "error:|warning: .*ios/App|Test Case|GAME_|Executed" || { tail -60 test.log; exit 1; }
+      - name: Open it and photograph it
         if: ${{ !cancelled() }}
-        timeout-minutes: 12
+        timeout-minutes: 8
         run: |
           APP=build/Build/Products/Debug-iphonesimulator/Game.app
           ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
           mkdir -p shots
-          for DEVICE in "$PHONE iphone" "$PAD ipad"; do
-            set -- $DEVICE
-            date; echo "$2: start"
-            xcrun simctl boot "$1" 2>/dev/null || true
-            xcrun simctl bootstatus "$1" -b | tail -1
-            date; echo "$2: install"
-            xcrun simctl uninstall "$1" "$ID" || true
-            xcrun simctl install "$1" "$APP"
-            date; echo "$2: open"
-            xcrun simctl launch "$1" "$ID" </dev/null
-            sleep 20
-            xcrun simctl io "$1" screenshot "shots/$2.png"
-            xcrun simctl shutdown "$1" || true
-          done
+          xcrun simctl uninstall "$SIM" "$ID" || true
+          xcrun simctl install "$SIM" "$APP"
+          xcrun simctl launch "$SIM" "$ID"
+          sleep 20
+          xcrun simctl io "$SIM" screenshot shots/iphone.png
+          # A small copy in the log, for reading without downloading the artifact.
+          sips -Z 900 -s format jpeg -s formatOptions 60 shots/iphone.png --out small.jpg > /dev/null
+          echo "PHOTO $(base64 -i small.jpg | tr -d '\n')"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: iphone
+          path: |
+            shots
+            test.log
+          if-no-files-found: ignore
+  ipad:
+    name: Play it on an iPad
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the Xcode project
+        run: |
+          xcodebuild -version
+          which xcodegen || brew install --quiet xcodegen
+          node tools/ios-web.cjs
+          cd ios && xcodegen generate
+      - name: Start the simulator
+        run: |
+          xcrun simctl list devices available -j > devices.json
+          python3 - <<'PY' >> "$GITHUB_ENV"
+          import json, re
+          # The newest iOS here.
+          only, pattern = None, r'^iPad Pro 13'
+          found = []
+          for runtime, devices in json.load(open('devices.json'))['devices'].items():
+              if 'iOS' not in runtime: continue
+              version = tuple(map(int, re.findall(r'\d+', runtime.split('iOS')[-1])))
+              if only and version[:2] != only: continue
+              found += [(version, d['name'], d['udid']) for d in devices if re.search(pattern, d['name'])]
+          if not found: raise SystemExit(f'no simulator matches {pattern} on iOS {only or "any"}')
+          version, name, udid = max(found)
+          print(f'SIM={udid}')
+          print(f'SIM_NAME={name}, iOS {".".join(map(str, version))}')
+          PY
+          xcrun simctl boot "$(sed -n 's/^SIM=//p' "$GITHUB_ENV")"
+      - name: Run the tests
+        timeout-minutes: 25
+        run: |
+          set -o pipefail
+          echo "$SIM_NAME"
+          xcodebuild test -project ios/Game.xcodeproj -scheme Game -destination "id=$SIM" \
+            -skip-testing:GameTests/GameTests/testBuyingAndRefundingTheUnlock \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log \
+            | grep -E "error:|warning: .*ios/App|Test Case|GAME_|Executed" || { tail -60 test.log; exit 1; }
+      - name: Open it and photograph it
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        run: |
+          APP=build/Build/Products/Debug-iphonesimulator/Game.app
+          ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
+          mkdir -p shots
+          xcrun simctl uninstall "$SIM" "$ID" || true
+          xcrun simctl install "$SIM" "$APP"
+          xcrun simctl launch "$SIM" "$ID"
+          sleep 20
+          xcrun simctl io "$SIM" screenshot shots/ipad.png
+          # A small copy in the log, for reading without downloading the artifact.
+          sips -Z 900 -s format jpeg -s formatOptions 60 shots/ipad.png --out small.jpg > /dev/null
+          echo "PHOTO $(base64 -i small.jpg | tr -d '\n')"
       - name: Check the build Apple would get
         run: |
           set -o pipefail
@@ -85,7 +141,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: ios-screens
+          name: ipad
           path: |
             shots
             test.log
