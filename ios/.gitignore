@@ -1,0 +1,5 @@
+# Made by tools/ios-web.cjs and XcodeGen on every build.
+www/
+Game.xcodeproj/
+Info.plist
+build/

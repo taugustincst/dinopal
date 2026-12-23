@@ -1,0 +1,19 @@
+{
+  "background": "#fdf8f0",
+  "darkBackground": false,
+  "audio": "ambient",
+  "edgeToEdge": false,
+  "keepAwake": false,
+  "web": {
+    "root": "examples/virtual-pet",
+    "include": [
+      "index.html"
+    ],
+    "replace": [
+      [
+        "</main>",
+        "<p><a href=\"privacy.html\">Privacy policy</a></p>\n    </main>"
+      ]
+    ]
+  }
+}

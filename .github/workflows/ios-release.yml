@@ -1,0 +1,77 @@
+name: Release (App Store)
+# Builds the iOS app, signs it and sends it to App Store Connect, where it
+# shows up under TestFlight. Nothing goes on sale from here: submitting for
+# review is a button in App Store Connect. No Mac is needed.
+#
+# It needs an Apple Developer Program membership and four repository secrets
+# (App Store Connect > Users and Access > Integrations > App Store Connect API,
+# a Team Key with the Admin role, which signing in the cloud requires):
+#   APPLE_TEAM_ID         the ten-character team ID
+#   APPSTORE_KEY_ID       the key's ID
+#   APPSTORE_ISSUER_ID    the issuer ID above the list of keys
+#   APPSTORE_KEY_P8       the whole text of the downloaded .p8 file
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version shown on the App Store, e.g. 1.0.0. Default: the one in ios/project.yml'
+        required: false
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  release:
+    name: Build, sign and upload Dino Pal
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      TEAM: ${{ secrets.APPLE_TEAM_ID }}
+      KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+      ISSUER: ${{ secrets.APPSTORE_ISSUER_ID }}
+      VERSION: ${{ inputs.version }}
+      # App Store Connect refuses a build number it has seen before.
+      BUILD: ${{ github.run_number }}.${{ github.run_attempt }}
+    steps:
+      - name: Check the secrets are there
+        env:
+          P8: ${{ secrets.APPSTORE_KEY_P8 }}
+        run: |
+          for S in TEAM KEY_ID ISSUER P8; do
+            [ -n "${!S}" ] || { echo "::error::A secret is missing ($S). The top of ios-release.yml lists all four."; exit 1; }
+          done
+          printf '%s\n' "$P8" > "$RUNNER_TEMP/key.p8"
+      - uses: actions/checkout@v4
+      - name: Make the Xcode project
+        run: |
+          which xcodegen || brew install --quiet xcodegen
+          node tools/ios-web.cjs
+          cd ios && xcodegen generate
+      - name: Build and sign
+        run: |
+          set -o pipefail
+          ARGS=(DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION="$BUILD")
+          [ -z "$VERSION" ] || ARGS+=(MARKETING_VERSION="$VERSION")
+          xcodebuild archive -project ios/Game.xcodeproj -scheme Game -destination 'generic/platform=iOS' \
+            -archivePath build/Game.xcarchive -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/key.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER" \
+            "${ARGS[@]}" 2>&1 | tail -40
+      - name: Upload to App Store Connect
+        run: |
+          set -o pipefail
+          cat > export.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>$TEAM</string>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath build/Game.xcarchive -exportOptionsPlist export.plist \
+            -exportPath build/export -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/key.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER" 2>&1 | tail -40
+      - name: Throw the key away
+        if: always()
+        run: rm -f "$RUNNER_TEMP/key.p8"

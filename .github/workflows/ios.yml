@@ -1,0 +1,88 @@
+name: iOS
+# The iPhone and iPad edition (ios/): the same game files as the Play edition,
+# in a native shell. Runs the game on simulators, buys and refunds the unlock
+# against Apple's test store, and checks that the build Apple would get compiles.
+# No Apple account or signing is needed here.
+on:
+  push:
+    paths: ['ios/**', 'index.html', '*.css', '*.js', 'css/**', 'js/**', 'icons/**', 'fonts/**', 'examples/virtual-pet/**', 'privacy.html', 'tools/ios-web.cjs', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    name: Play it on iPhone and iPad simulators
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the Xcode project
+        run: |
+          xcodebuild -version
+          which xcodegen || brew install --quiet xcodegen
+          node tools/ios-web.cjs
+          cd ios && xcodegen generate
+      - name: Choose the simulators
+        run: |
+          xcrun simctl list devices available -j > devices.json
+          python3 - <<'PY' >> "$GITHUB_ENV"
+          import json, re
+          runs = json.load(open('devices.json'))['devices']
+          def version(r): return tuple(map(int, re.findall(r'\d+', r.split('iOS')[-1])))
+          runs = sorted(((version(r), d) for r, d in runs.items() if 'iOS' in r and d), reverse=True)
+          def pick(pattern):
+              for v, ds in runs:
+                  found = [d for d in ds if re.search(pattern, d['name'])]
+                  if found: return found[-1]
+              raise SystemExit('no simulator matches ' + pattern)
+          for key, pattern in (('PHONE', r'^iPhone \d+ Pro Max'), ('PAD', r'^iPad Pro.*13')):
+              d = pick(pattern)
+              print(f"{key}={d['udid']}")
+              print(f"{key}_NAME={d['name']}")
+          PY
+      - name: Run the tests on an iPhone
+        run: |
+          set -o pipefail
+          echo "$PHONE_NAME"
+          xcrun simctl boot "$PHONE" || true
+          xcrun simctl bootstatus "$PHONE" -b
+          xcodebuild test -project ios/Game.xcodeproj -scheme Game -destination "id=$PHONE" \
+            -derivedDataPath build -resultBundlePath results.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log \
+            | grep -E "error:|warning: .*ios/App|Test Case|GAME_|TEST|passed|failed" || { tail -60 test.log; exit 1; }
+      - name: Open it on the iPhone and the iPad, and photograph it
+        if: always()
+        run: |
+          APP=build/Build/Products/Debug-iphonesimulator/Game.app
+          ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
+          mkdir -p shots
+          for DEVICE in "$PHONE iphone" "$PAD ipad"; do
+            set -- $DEVICE
+            xcrun simctl boot "$1" 2>/dev/null || true
+            xcrun simctl bootstatus "$1" -b > /dev/null
+            xcrun simctl uninstall "$1" "$ID" || true
+            xcrun simctl install "$1" "$APP"
+            xcrun simctl launch --stdout="$PWD/shots/$2.log" --stderr="$PWD/shots/$2.err" "$1" "$ID"
+            sleep 15
+            xcrun simctl io "$1" screenshot "shots/$2.png"
+          done
+          # The app prints this once its page has loaded.
+          sleep 1; cat shots/*.log
+      - name: Check the build Apple would get
+        run: |
+          set -o pipefail
+          xcodebuild archive -project ios/Game.xcodeproj -scheme Game -destination 'generic/platform=iOS' \
+            -archivePath build/Game.xcarchive CODE_SIGNING_ALLOWED=NO 2>&1 | tail -5
+          test -f build/Game.xcarchive/Products/Applications/Game.app/www/index.html
+          test -f build/Game.xcarchive/Products/Applications/Game.app/PrivacyInfo.xcprivacy
+          du -sh build/Game.xcarchive/Products/Applications/Game.app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screens
+          path: |
+            shots
+            test.log
+          if-no-files-found: ignore

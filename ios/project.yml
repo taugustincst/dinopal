@@ -1,0 +1,84 @@
+name: Game
+options:
+  bundleIdPrefix: com.taugustincst
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Set by the release workflow from the APPLE_TEAM_ID secret.
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+targets:
+  Game:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: game.json
+        buildPhase: resources
+      # Written by tools/ios-web.cjs, never checked in.
+      - path: www
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        # Fixed once the app is created in App Store Connect.
+        PRODUCT_BUNDLE_IDENTIFIER: com.augustinnovations.dinopal
+        PRODUCT_NAME: Game
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: false
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: "Dino Pal"
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        # The game makes no network connections and uses no encryption of its own.
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+  GameTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: Game
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.augustinnovations.dinopal.tests
+        GENERATE_INFOPLIST_FILE: true
+schemes:
+  Game:
+    build:
+      targets:
+        Game: all
+        GameTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets: [GameTests]
+    archive:
+      config: Release
