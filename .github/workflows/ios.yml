@@ -44,6 +44,7 @@ jobs:
               print(f"{key}_NAME={d['name']}")
           PY
       - name: Run the tests on an iPhone
+        timeout-minutes: 20
         run: |
           set -o pipefail
           echo "$PHONE_NAME"
@@ -53,23 +54,26 @@ jobs:
             -derivedDataPath build -resultBundlePath results.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee test.log \
             | grep -E "error:|warning: .*ios/App|Test Case|GAME_|TEST|passed|failed" || { tail -60 test.log; exit 1; }
       - name: Open it on the iPhone and the iPad, and photograph it
-        if: always()
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
         run: |
           APP=build/Build/Products/Debug-iphonesimulator/Game.app
           ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
           mkdir -p shots
           for DEVICE in "$PHONE iphone" "$PAD ipad"; do
             set -- $DEVICE
+            date; echo "$2: start"
             xcrun simctl boot "$1" 2>/dev/null || true
-            xcrun simctl bootstatus "$1" -b > /dev/null
+            xcrun simctl bootstatus "$1" -b | tail -1
+            date; echo "$2: install"
             xcrun simctl uninstall "$1" "$ID" || true
             xcrun simctl install "$1" "$APP"
-            xcrun simctl launch --stdout="$PWD/shots/$2.log" --stderr="$PWD/shots/$2.err" "$1" "$ID"
-            sleep 15
+            date; echo "$2: open"
+            xcrun simctl launch "$1" "$ID" </dev/null
+            sleep 20
             xcrun simctl io "$1" screenshot "shots/$2.png"
+            xcrun simctl shutdown "$1" || true
           done
-          # The app prints this once its page has loaded.
-          sleep 1; cat shots/*.log
       - name: Check the build Apple would get
         run: |
           set -o pipefail
@@ -79,7 +83,7 @@ jobs:
           test -f build/Game.xcarchive/Products/Applications/Game.app/PrivacyInfo.xcprivacy
           du -sh build/Game.xcarchive/Products/Applications/Game.app
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ !cancelled() }}
         with:
           name: ios-screens
           path: |
