@@ -34,8 +34,17 @@ final class GameTests: XCTestCase {
         XCTAssertGreaterThan(elements, 10)
         XCTAssertEqual(game.files.missing, [])
         XCTAssertEqual(game.scriptErrors, [])
-        let size = try await js(game, "return Math.abs(innerWidth - screen.width) + (document.documentElement.scrollWidth - innerWidth)") as? Int
-        print("GAME_LAYOUT overflow=\(size ?? -1)")
+        // Nothing runs off the side of the screen, and nothing sits under the camera.
+        let page = try await js(game, "return [innerWidth, document.documentElement.scrollWidth, visualViewport.width].map(Math.round)") as? [Int] ?? []
+        print("GAME_LAYOUT inner, content, visible = \(page), view = \(game.webView.frame), safe = \(game.view.safeAreaInsets)")
+        XCTAssertEqual(page.count, 3)
+        if page.count == 3 { XCTAssertLessThanOrEqual(page[1], page[2] + 1, "the page is wider than the screen") }
+        if !GameConfig.shared.edgeToEdge {
+            XCTAssertGreaterThanOrEqual(game.webView.frame.minY, game.view.safeAreaInsets.top)
+        } else {
+            let handled = try await js(game, "return [...document.styleSheets].some(s => { try { return [...s.cssRules].some(r => r.cssText.includes('safe-area-inset-top')) } catch { return false } })") as? Bool
+            XCTAssertEqual(handled, true, "the page does not make room for the notch")
+        }
     }
 
     func testTheOtherStoreIsNeverNamed() async throws {

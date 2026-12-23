@@ -110,6 +110,15 @@
     if (saveLink(a)) e.preventDefault();
   }, true);
 
+  // ---- iPad: the app says how wide to lay the page out, and how much larger to show it ----
+  window.__iosFit = function (width, scale) {
+    var meta = document.querySelector('meta[name=viewport]');
+    if (!meta) return;
+    var content = 'width=' + Math.round(width) + ', initial-scale=' + scale + ', minimum-scale=' + scale +
+      ', maximum-scale=' + scale + ', viewport-fit=cover';
+    if (meta.content !== content) meta.content = content;
+  };
+
   // ---- a game, not a web page: no text selection, no long-press menus ----
   var css = '*{-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}' +
     'html{-webkit-user-select:none;user-select:none;-webkit-text-size-adjust:100%}' +

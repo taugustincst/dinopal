@@ -77,10 +77,15 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        guard config.enlargeOnPad, traitCollection.userInterfaceIdiom == .pad else { return }
-        // Laid out as if the screen were 720 points wide, so text and buttons fill it.
-        let zoom = min(max(view.bounds.width / 720, 1), 1.6)
-        if abs(webView.pageZoom - zoom) > 0.01 { webView.pageZoom = zoom }
+        fitPad()
+    }
+
+    /// Lays the page out as if an iPad were 720 points wide, and shows it that much larger,
+    /// so one phone-width column fills the screen.
+    private func fitPad() {
+        guard config.enlargeOnPad, traitCollection.userInterfaceIdiom == .pad, webView.bounds.width > 0 else { return }
+        let scale = min(max(webView.bounds.width / 720, 1), 1.6)
+        webView.evaluateJavaScript("window.__iosFit && window.__iosFit(\(webView.bounds.width / scale), \(scale))")
     }
 
     /// Asks the page for its saves right now (the app is leaving the screen).
@@ -175,6 +180,7 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        fitPad()
         webView.evaluateJavaScript("document.querySelectorAll('body *').length") { [weak self] count, _ in
             self?.ready = true
             print("GAME_READY elements=\(count ?? 0)")
