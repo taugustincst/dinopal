@@ -4,6 +4,7 @@
   "audio": "ambient",
   "edgeToEdge": false,
   "keepAwake": false,
+  "enlargeOnPad": true,
   "web": {
     "root": "examples/virtual-pet",
     "include": [

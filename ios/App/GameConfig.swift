@@ -10,6 +10,8 @@ struct GameConfig: Decodable {
     /// true when the page handles the notch itself (viewport-fit=cover).
     let edgeToEdge: Bool
     let keepAwake: Bool
+    /// true when the page is one phone-width column, which an iPad should show larger.
+    let enlargeOnPad: Bool
     let store: Store?
 
     struct Store: Decodable {

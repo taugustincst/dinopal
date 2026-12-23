@@ -51,4 +51,4 @@ Play the guessing game together to cheer it up, and watch it do things on its ow
 
 - **iPhone, medium display** (Apple requires this one): `ios/store/iphone-medium/` (1206 x 2622).
 - **iPhone, large display**: `ios/store/iphone/` (1320 x 2868). Upload both in number order.
-- **iPad 13"**: `ios/store/ipad/` (2064 x 2752), photographed in the simulator.
+- **iPad 13"**: `ios/store/ipad/` (2064 x 2752), the running game at iPad size.

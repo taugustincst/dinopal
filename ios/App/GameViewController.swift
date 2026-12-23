@@ -75,6 +75,14 @@ final class GameViewController: UIViewController, WKNavigationDelegate, WKUIDele
         webView.load(URLRequest(url: GameFiles.start))
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard config.enlargeOnPad, traitCollection.userInterfaceIdiom == .pad else { return }
+        // Laid out as if the screen were 720 points wide, so text and buttons fill it.
+        let zoom = min(max(view.bounds.width / 720, 1), 1.6)
+        if abs(webView.pageZoom - zoom) > 0.01 { webView.pageZoom = zoom }
+    }
+
     /// Asks the page for its saves right now (the app is leaving the screen).
     func saveNow() {
         webView?.evaluateJavaScript("window.__iosSaveNow && window.__iosSaveNow()")
